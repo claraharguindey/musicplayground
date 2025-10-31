@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>manos</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+
+
+    </style>
+</head>
+
+<body>
+    <nav>
+        <div class="nav-content">
+            <a href="./index.html" class="nav-link">↖</a>
+            <a href="./cuerdas.html" class="nav-link">cuerdas</a>
+            <a href="./dedos.html" class="nav-link active ">dedos</a>
+            <a href="./cuerpo.html" class="nav-link">cuerpo</a>
+
+        </div>
+    </nav>
+    <div class="container">
+        <button id="startBtn" class="start-btn" onclick="startExperience()">Iniciar</button>
+        <div id="status" class="status"></div>
+    </div>
+    <div id="canvas-container"></div>
+
+    <script>
+        let video;
+        let handDetection;
+        let hands = [];
+        let audioContext;
+        let canvas;
+        let started = false;
+
+        // Cuerdas virtuales
+        const numStrings = 8;
+        const strings = [];
+        const notes = [
+            130.81,  // C3
+            146.83,  // D3
+            164.81,  // E3
+            196.00,  // G3
+            220.00,  // A3
+            261.63,  // C4
+            293.66,  // D4
+            329.63   // E4
+        ];
+        const colors = [
+            '#FF6B6B', '#FFA07A', '#FFD93D', '#6BCF7F',
+            '#4ECDC4', '#45B7D1', '#A29BFE', '#F7DC6F'
+        ];
+
+        // Estado de las cuerdas (para animación)
+        const stringStates = Array(numStrings).fill(0);
+
+        // Historial de posiciones de dedos (para detectar cruce)
+        const fingerHistory = {};
+
+        function startExperience() {
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('canvas-container').classList.add('active');
+
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            console.log('Audio iniciado:', audioContext.state);
+
+            started = true;
+        }
+
+        // Función para tocar sonido de cuerda
+        function playStringSound(frequency, intensity = 1) {
+            if (!audioContext) return;
+
+            const now = audioContext.currentTime;
+            const duration = 2.5;
+
+            // Reverb
+            const convolver = audioContext.createConvolver();
+            const impulseLength = audioContext.sampleRate * 2;
+            const impulse = audioContext.createBuffer(2, impulseLength, audioContext.sampleRate);
+
+            for (let channel = 0; channel < 2; channel++) {
+                const channelData = impulse.getChannelData(channel);
+                for (let i = 0; i < impulseLength; i++) {
+                    channelData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / impulseLength, 2);
+                }
+            }
+            convolver.buffer = impulse;
+
+            const mainGain = audioContext.createGain();
+            const reverbGain = audioContext.createGain();
+            const masterGain = audioContext.createGain();
+
+            const filter = audioContext.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = frequency;
+            filter.Q.value = 10;
+
+            // Armónicos
+            const harmonics = [
+                { freq: 1.0, gain: 0.4 },
+                { freq: 2.0, gain: 0.25 },
+                { freq: 3.0, gain: 0.15 },
+                { freq: 4.0, gain: 0.08 },
+                { freq: 5.0, gain: 0.05 }
+            ];
+
+            harmonics.forEach(harmonic => {
+                const osc = audioContext.createOscillator();
+                const oscGain = audioContext.createGain();
+
+                osc.type = harmonic.freq === 1.0 ? 'triangle' : 'sine';
+                osc.frequency.value = frequency * harmonic.freq;
+
+                const gainAmount = harmonic.gain * 0.5 * intensity;
+                oscGain.gain.setValueAtTime(0, now);
+                oscGain.gain.linearRampToValueAtTime(gainAmount, now + 0.01);
+                oscGain.gain.exponentialRampToValueAtTime(gainAmount * 0.15, now + 0.1);
+                oscGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                osc.connect(oscGain);
+                oscGain.connect(filter);
+
+                osc.start(now);
+                osc.stop(now + duration);
+            });
+
+            filter.connect(mainGain);
+            filter.connect(convolver);
+            convolver.connect(reverbGain);
+
+            mainGain.connect(masterGain);
+            reverbGain.connect(masterGain);
+            masterGain.connect(audioContext.destination);
+
+            mainGain.gain.value = 0.6;
+            reverbGain.gain.value = 0.15;
+            masterGain.gain.setValueAtTime(0.8 * intensity, now);
+            masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        }
+
+        function setup() {
+            canvas = createCanvas(640, 480);
+            canvas.parent('canvas-container');
+
+            video = createCapture(VIDEO);
+            video.size(640, 480);
+            video.hide();
+
+            // Crear cuerdas virtuales
+            const padding = 40;
+            const spacing = (height - padding * 2) / (numStrings - 1);
+
+            for (let i = 0; i < numStrings; i++) {
+                const y = padding + i * spacing;
+                strings.push({
+                    y: y,
+                    note: notes[i],
+                    color: colors[i]
+                });
+            }
+
+            const handOptions = {
+                maxHands: 2,
+                flipped: false
+            };
+
+            handDetection = ml5.handPose(handOptions, handModelLoaded);
+        }
+
+        function handModelLoaded() {
+            console.log('OK');
+            document.getElementById('status').textContent = '';
+            handDetection.detectStart(video, gotHands);
+        }
+
+        function gotHands(results) {
+            hands = results;
+        }
+
+        function draw() {
+            if (!started) return;
+
+            // Fondo oscuro con desvanecimiento
+            background(0, 30);
+
+            // Dibujar video semi-transparente
+            push();
+            translate(width, 0);
+            scale(-1, 1);
+            tint(255, 150);
+            image(video, 0, 0, width, height);
+            pop();
+
+            // Dibujar cuerdas
+            drawStrings();
+
+            // Procesar manos y dedos
+            if (hands.length > 0) {
+                processFingers();
+            }
+
+            // Actualizar estados de cuerdas
+            updateStringStates();
+        }
+
+        function drawStrings() {
+            for (let i = 0; i < strings.length; i++) {
+                const string = strings[i];
+                const glowIntensity = stringStates[i];
+
+                push();
+
+                // Brillo
+                if (glowIntensity > 0) {
+                    drawingContext.shadowBlur = 20 * glowIntensity;
+                    drawingContext.shadowColor = string.color;
+                }
+
+                // Vibración
+                const vibration = glowIntensity * 15;
+                const offset = sin(frameCount * 0.3 + i) * vibration;
+
+                stroke(string.color);
+                strokeWeight(3 + glowIntensity * 3);
+
+                // Dibujar cuerda con curva sutil
+                noFill();
+                beginShape();
+                for (let x = 0; x <= width; x += 20) {
+                    const y = string.y + offset * sin(x * 0.02 + frameCount * 0.1);
+                    vertex(x, y);
+                }
+                endShape();
+
+                // Etiqueta de nota
+                if (glowIntensity > 0.1) {
+                    fill(255);
+                    noStroke();
+                    textSize(12);
+                    textAlign(LEFT);
+                    text(`${string.note.toFixed(0)} Hz`, 10, string.y - 5);
+                }
+
+                pop();
+            }
+        }
+
+        function processFingers() {
+            hands.forEach((hand, handIndex) => {
+                const handId = hand.handedness;
+
+                // Puntos de los dedos que queremos rastrear
+                const fingerTips = [
+                    { name: 'index', point: hand.keypoints[8] },   // Índice
+                    { name: 'middle', point: hand.keypoints[12] }   // Medio
+                ];
+
+                fingerTips.forEach(finger => {
+                    const fingerId = `${handId}_${finger.name}`;
+                    const fingerX = width - finger.point.x; // Invertir para espejo
+                    const fingerY = finger.point.y;
+
+                    // Dibujar dedo en negro
+                    push();
+                    fill(0, 0, 0, 200);
+                    noStroke();
+                    circle(fingerX, fingerY, 15);
+                    pop();
+
+                    // Detectar cruce de cuerdas
+                    if (fingerHistory[fingerId]) {
+                        const lastY = fingerHistory[fingerId];
+
+                        // Verificar cada cuerda
+                        strings.forEach((string, stringIndex) => {
+                            const crossed = (lastY < string.y && fingerY >= string.y) ||
+                                (lastY > string.y && fingerY <= string.y);
+
+                            if (crossed) {
+                                // Calcular intensidad basada en velocidad
+                                const velocity = Math.abs(fingerY - lastY);
+                                const intensity = Math.min(velocity / 20, 1);
+
+                                playStringSound(string.note, intensity);
+                                stringStates[stringIndex] = 1;
+                            }
+                        });
+                    }
+
+                    fingerHistory[fingerId] = fingerY;
+                });
+            });
+        }
+
+        function updateStringStates() {
+            for (let i = 0; i < stringStates.length; i++) {
+                stringStates[i] *= 0.92;
+                if (stringStates[i] < 0.01) {
+                    stringStates[i] = 0;
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claudio</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        body {
+            font-family: 'Absans-Regular', sans-serif;
+            overflow: hidden;
+            cursor: crosshair;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <nav>
+            <div class="nav-content">
+                <a href="./index.html" class="nav-link">↖</a>
+                <a href="./cuerdas.html" class="nav-link active">cuerdas</a>
+                <a href="./dedos.html" class="nav-link  ">dedos</a>
+                <a href="./cuerpo.html" class="nav-link">cuerpo</a>
+            </div>
+        </nav>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        let isAudioStarted = false;
+
+        function startAudio() {
+            if (!isAudioStarted) {
+                audioContext.resume();
+                isAudioStarted = true;
+            }
+        }
+
+        class String {
+            constructor(x1, y1, x2, y2, note, color) {
+                this.x1 = x1;
+                this.y1 = y1;
+                this.x2 = x2;
+                this.y2 = y2;
+                this.note = note;
+                this.color = color;
+                this.vibration = 0;
+                this.damping = 0.92;
+                this.thickness = 2;
+                this.glowIntensity = 0;
+            }
+
+            // Detectar si el mouse está cerca de la cuerda
+            distanceToPoint(px, py) {
+                const A = px - this.x1;
+                const B = py - this.y1;
+                const C = this.x2 - this.x1;
+                const D = this.y2 - this.y1;
+
+                const dot = A * C + B * D;
+                const lenSq = C * C + D * D;
+                let param = -1;
+
+                if (lenSq !== 0) param = dot / lenSq;
+
+                let xx, yy;
+
+                if (param < 0) {
+                    xx = this.x1;
+                    yy = this.y1;
+                } else if (param > 1) {
+                    xx = this.x2;
+                    yy = this.y2;
+                } else {
+                    xx = this.x1 + param * C;
+                    yy = this.y1 + param * D;
+                }
+
+                const dx = px - xx;
+                const dy = py - yy;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+
+            // Hacer vibrar la cuerda
+            pluck(intensity = 1) {
+                this.vibration = 20 * intensity;
+                this.glowIntensity = 1;
+                this.playSound();
+            }
+
+            // Generar sonido más complejo con armónicos
+            playSound() {
+                const now = audioContext.currentTime;
+                const duration = 2.5;
+
+                // Crear un convolver para reverb simple
+                const convolver = audioContext.createConvolver();
+                const impulseLength = audioContext.sampleRate * 2;
+                const impulse = audioContext.createBuffer(2, impulseLength, audioContext.sampleRate);
+
+                for (let channel = 0; channel < 2; channel++) {
+                    const channelData = impulse.getChannelData(channel);
+                    for (let i = 0; i < impulseLength; i++) {
+                        channelData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / impulseLength, 2);
+                    }
+                }
+                convolver.buffer = impulse;
+
+                // Ganancia principal
+                const mainGain = audioContext.createGain();
+                const reverbGain = audioContext.createGain();
+                const masterGain = audioContext.createGain();
+
+                // Filtro para simular resonancia de cuerda
+                const filter = audioContext.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = this.note;
+                filter.Q.value = 10;
+
+                // Crear múltiples armónicos para sonido más rico
+                const harmonics = [
+                    { freq: 1.0, gain: 0.4 },    // Fundamental
+                    { freq: 2.0, gain: 0.25 },   // Segunda armónica
+                    { freq: 3.0, gain: 0.15 },   // Tercera armónica
+                    { freq: 4.0, gain: 0.08 },   // Cuarta armónica
+                    { freq: 5.0, gain: 0.05 }    // Quinta armónica
+                ];
+
+                harmonics.forEach(harmonic => {
+                    const osc = audioContext.createOscillator();
+                    const oscGain = audioContext.createGain();
+
+                    // Usar diferentes formas de onda para más textura
+                    osc.type = harmonic.freq === 1.0 ? 'triangle' : 'sine';
+                    osc.frequency.value = this.note * harmonic.freq;
+
+                    // Envelope para cada armónico
+                    oscGain.gain.setValueAtTime(0, now);
+                    oscGain.gain.linearRampToValueAtTime(harmonic.gain, now + 0.01);
+                    oscGain.gain.exponentialRampToValueAtTime(harmonic.gain * 0.3, now + 0.1);
+                    oscGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                    osc.connect(oscGain);
+                    oscGain.connect(filter);
+
+                    osc.start(now);
+                    osc.stop(now + duration);
+                });
+
+                // Routing de audio
+                filter.connect(mainGain);
+                filter.connect(convolver);
+                convolver.connect(reverbGain);
+
+                mainGain.connect(masterGain);
+                reverbGain.connect(masterGain);
+                masterGain.connect(audioContext.destination);
+
+                // Configurar ganancias
+                mainGain.gain.value = 0.6;
+                reverbGain.gain.value = 0.15;
+                masterGain.gain.setValueAtTime(0.8, now);
+                masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            }
+
+            // Actualizar física de la cuerda
+            update() {
+                this.vibration *= this.damping;
+                this.glowIntensity *= 0.95;
+
+                if (Math.abs(this.vibration) < 0.1) {
+                    this.vibration = 0;
+                }
+            }
+
+            // Dibujar la cuerda
+            draw() {
+                ctx.save();
+
+                // Calcular punto medio con desplazamiento por vibración
+                const midX = (this.x1 + this.x2) / 2;
+                const midY = (this.y1 + this.y2) / 2;
+
+                const angle = Math.atan2(this.y2 - this.y1, this.x2 - this.x1);
+                const offsetX = Math.sin(angle) * this.vibration;
+                const offsetY = -Math.cos(angle) * this.vibration;
+
+                // Brillo
+                if (this.glowIntensity > 0) {
+                    ctx.shadowBlur = 20 * this.glowIntensity;
+                    ctx.shadowColor = this.color;
+                }
+
+                // Dibujar cuerda con curva
+                ctx.beginPath();
+                ctx.moveTo(this.x1, this.y1);
+                ctx.quadraticCurveTo(
+                    midX + offsetX,
+                    midY + offsetY,
+                    this.x2,
+                    this.y2
+                );
+
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = this.thickness + this.glowIntensity * 2;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+
+                ctx.restore();
+            }
+        }
+
+        // Crear cuerdas con diferentes notas (escala cromática extendida)
+        const strings = [];
+        const notes = [
+            98.00,   // G2
+            110.00,  // A2
+            123.47,  // B2
+            130.81,  // C3
+            146.83,  // D3
+            164.81,  // E3
+            174.61,  // F3
+            196.00,  // G3
+            220.00,  // A3
+            246.94,  // B3
+            261.63,  // C4
+            293.66   // D4
+        ];
+        const colors = [
+            '#FF6B6B', '#FF8E53', '#FFA07A', '#FFD93D',
+            '#6BCF7F', '#4ECDC4', '#45B7D1', '#5DADE2',
+            '#A29BFE', '#B794F6', '#E17CDF', '#F7DC6F'
+        ];
+
+        function createStrings() {
+            strings.length = 0;
+            const padding = 150; // Más espacio arriba para el header
+            const spacing = (canvas.height - padding - 100) / (notes.length - 1);
+
+            for (let i = 0; i < notes.length; i++) {
+                const y = padding + i * spacing;
+                strings.push(new String(
+                    50,
+                    y,
+                    canvas.width - 50,
+                    y,
+                    notes[i],
+                    colors[i]
+                ));
+            }
+        }
+
+        createStrings();
+
+        // Manejo de interacción
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        function handleInteraction(x, y) {
+            startAudio();
+
+            strings.forEach(string => {
+                const distance = string.distanceToPoint(x, y);
+                if (distance < 30) {
+                    const velocity = Math.sqrt(
+                        Math.pow(x - lastMouseX, 2) + Math.pow(y - lastMouseY, 2)
+                    );
+                    const intensity = Math.min(velocity / 20, 2);
+                    string.pluck(intensity);
+                }
+            });
+
+            lastMouseX = x;
+            lastMouseY = y;
+        }
+
+        // Eventos del mouse
+        canvas.addEventListener('mousedown', (e) => {
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+            handleInteraction(e.clientX, e.clientY);
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (e.buttons === 1) {
+                handleInteraction(e.clientX, e.clientY);
+            }
+        });
+
+        // Eventos táctiles
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            lastMouseX = touch.clientX;
+            lastMouseY = touch.clientY;
+            handleInteraction(touch.clientX, touch.clientY);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            handleInteraction(touch.clientX, touch.clientY);
+        });
+
+        // Loop de animación
+        function animate() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Actualizar y dibujar cuerdas
+            strings.forEach(string => {
+                string.update();
+                string.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        // Redimensionar canvas
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            createStrings();
+        });
+
+        animate();
+    </script>
+</body>
+
+</html>

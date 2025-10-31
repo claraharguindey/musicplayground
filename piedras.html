@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grid Minerales</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            grid-template-rows: repeat(2, 1fr);
+            width: 900px;
+            height: 400px;
+            gap: 0;
+            border: 1px solid black;
+        }
+        .cell {
+            border-right: 1px solid black;
+            border-bottom: 1px solid black;
+            padding: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+        .cell:nth-child(5n) {
+            border-right: none;
+        }
+        .cell:nth-child(n+6) {
+            border-bottom: none;
+        }
+        .image-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .cell img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+        .caption {
+            font-family: 'Times New Roman', Times, serif;
+            font-size: 10px;
+            text-align: center;
+            margin-top: 6px;
+            flex-shrink: 0;
+        }
+    </style>
+</head>
+<body>
+    <p>Pequeño atlas geológico de los lugares visitados por Claudio y Clara</p>
+    <p>2025</p>
+    <div class="grid">
+    
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/moratalaz.png" alt="Moratalaz">
+            </div>
+            <div class="caption">Fig. 1, Yeso, Moratalaz (Madrid)</div>
+        </div>
+            <div class="cell">
+            <div class="image-container">
+                <img src="./img/lacoma.png" alt="La Coma">
+            </div>
+            <div class="caption">Fig. 2, Granito, Lacoma (Madrid)</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/valencia.png" alt="Valencia">
+            </div>
+            <div class="caption">Fig. 3, Azufre, Valencia</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/venecia.png" alt="Venecia">
+            </div>
+            <div class="caption">Fig. 4, Piedra de Istria, Venecia</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/pamplona.png" alt="Pamplona">
+            </div>
+            <div class="caption">Fig. 5, Potasa, Pamplona</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/roma.png" alt="Roma">
+            </div>
+            <div class="caption">Fig. 6, Travertino, Roma</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/logrono.png" alt="Logroño">
+            </div>
+            <div class="caption">Fig. 7, Pirita, Logroño</div>
+        </div>
+        <div class="cell">
+            <div class="image-container" style="padding: 20px">
+                <img src="./img/euskadi.png" alt="Euskadi">
+            </div>
+            <div class="caption">Fig. 8, Magnetita, Euskadi</div>
+        </div>
+        <div class="cell">
+            <div class="image-container">
+                <img src="./img/carrara.png" alt="Carrara">
+            </div>
+            <div class="caption">Fig. 9, Mármol, Carrara</div>
+        </div>
+    </div>
+</body>
+</html>

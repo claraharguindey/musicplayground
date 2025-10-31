@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>theremin</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/p5.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.7.0/addons/p5.sound.min.js"></script>
+    <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        /* ESTILOS ESPECÍFICOS PARA PÁGINA DEDOS/THEREMIN */
+        .theremin-container {
+            max-width: 100vw;
+            margin: 0 auto;
+            text-align: center;
+            padding: 40px 0;
+        }
+
+        .theremin-controls {
+            margin: 30px 20px;
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .theremin-btn,
+        .theremin-file-label {
+            font-family: "Sans", "Helvetica", sans-serif;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #2d3748;
+            background: white;
+            border: 1px solid #2d3748;
+            padding: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .theremin-btn:hover,
+        .theremin-file-label:hover {
+            background: #f7fafc;
+            border-color: #2d3748;
+        }
+
+        .theremin-file-input {
+            display: none;
+        }
+
+        .theremin-file-label {
+            display: inline-block;
+        }
+
+        .theremin-status {
+            font-family: Serif, "Times New Roman", serif;
+            font-size: 1.3rem;
+            color: #4a5568;
+            margin: 20px 0;
+        }
+
+        .theremin-canvas-container {
+            display: flex;
+            justify-content: center;
+            margin-top: 30px;
+        }
+
+        .theremin-canvas-container canvas {
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            border-radius: 4px;
+        }
+
+        @media (max-width: 768px) {
+            .theremin-container {
+                padding-top: 100px;
+            }
+
+            .theremin-controls {
+                gap: 6px;
+            }
+
+            .theremin-btn,
+            .theremin-file-label {
+                font-size: 0.9rem;
+                padding: 8px;
+            }
+
+            .theremin-status {
+                font-size: 1.1rem;
+            }
+
+            .theremin-canvas-container canvas {
+                max-width: 100%;
+                height: auto;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <nav>
+        <div class="nav-content">
+            <a href="./index.html" class="nav-link">↖</a>
+            <a href="./cuerdas.html" class="nav-link">cuerdas</a>
+            <a href="./dedos.html" class="nav-link active">dedos</a>
+            <a href="./cuerpo.html" class="nav-link">cuerpo</a>
+        </div>
+    </nav>
+
+    <div class="theremin-container">
+        <div class="theremin-controls">
+            <label for="thereminFileInput" class="theremin-file-label">Subir Video</label>
+            <input type="file" id="thereminFileInput" class="theremin-file-input" accept="video/*">
+            <button id="thereminCameraBtn" class="theremin-btn">Usar Cámara</button>
+            <button id="thereminPauseBtn" class="theremin-btn">Pausar</button>
+        </div>
+        <div class="theremin-status" id="thereminStatus"></div>
+    </div>
+    <div class="theremin-canvas-container" id="thereminCanvasContainer"></div>
+
+    <script>
+        let video;
+        let bodyPose;
+        let poses = [];
+        let connections;
+        let osc1, osc2;
+        let reverb;
+        let scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25];
+        let prevNoteIndex = 0;
+        let isVideoMode = false;
+        let isPaused = false;
+
+        let canvasWidth = 405;
+        let canvasHeight = 720;
+
+        function preload() {
+            bodyPose = ml5.bodyPose();
+        }
+
+        function setup() {
+            let canvas = createCanvas(canvasWidth, canvasHeight);
+            canvas.parent('thereminCanvasContainer');
+            background(0);
+
+            osc1 = new p5.Oscillator();
+            osc1.setType('sine');
+            osc1.freq(scale[0]);
+            osc1.amp(0);
+            osc1.start();
+
+            osc2 = new p5.Oscillator();
+            osc2.setType('sine');
+            osc2.freq(scale[0] * 2);
+            osc2.amp(0);
+            osc2.start();
+
+            reverb = new p5.Reverb();
+            reverb.process(osc1, 6, 3);
+            reverb.process(osc2, 6, 3);
+
+            let fileInput = document.getElementById('thereminFileInput');
+            fileInput.addEventListener('change', handleFile);
+
+            let cameraBtn = document.getElementById('thereminCameraBtn');
+            cameraBtn.addEventListener('click', startCamera);
+
+            let pauseBtn = document.getElementById('thereminPauseBtn');
+            pauseBtn.addEventListener('click', togglePause);
+        }
+
+        function handleFile(event) {
+            let file = event.target.files[0];
+            if (file) {
+                if (video) {
+                    if (isVideoMode) {
+                        video.stop();
+                    }
+                    video.remove();
+                }
+
+                // Para videos subidos, mantener orientación vertical
+                canvasWidth = 405;
+                canvasHeight = 720;
+                resizeCanvas(canvasWidth, canvasHeight);
+
+                video = createVideo(URL.createObjectURL(file), videoReady);
+                video.size(canvasWidth, canvasHeight);
+                video.hide();
+                video.loop();
+
+                isVideoMode = true;
+            }
+        }
+
+        function videoReady() {
+            bodyPose.detectStart(video, gotPoses);
+            connections = bodyPose.getConnections();
+        }
+
+        function startCamera() {
+            if (video) {
+                if (isVideoMode) {
+                    video.stop();
+                }
+                video.remove();
+            }
+
+            // Para cámara web, usar orientación horizontal
+            canvasWidth = 1280;
+            canvasHeight = 720;
+            resizeCanvas(canvasWidth, canvasHeight);
+
+            video = createCapture(VIDEO, videoReady);
+            video.size(canvasWidth, canvasHeight);
+            video.hide();
+
+            isVideoMode = false;
+        }
+
+        function togglePause() {
+            if (video) {
+                if (isPaused) {
+                    video.play();
+                    document.getElementById('thereminPauseBtn').textContent = 'Pausar';
+                } else {
+                    video.pause();
+                    document.getElementById('thereminPauseBtn').textContent = 'Reproducir';
+                }
+                isPaused = !isPaused;
+            }
+        }
+
+        function draw() {
+            background(0);
+
+            if (video) {
+                image(video, 0, 0, width, height);
+            }
+
+            for (let i = 0; i < poses.length; i++) {
+                let pose = poses[i];
+                for (let j = 0; j < connections.length; j++) {
+                    let pointAIndex = connections[j][0];
+                    let pointBIndex = connections[j][1];
+                    let pointA = pose.keypoints[pointAIndex];
+                    let pointB = pose.keypoints[pointBIndex];
+
+                    if (pointA.confidence > 0.1 && pointB.confidence > 0.1) {
+                        stroke(150, 200, 255, 200);
+                        strokeWeight(3);
+                        line(pointA.x, pointA.y, pointB.x, pointB.y);
+                    }
+                }
+            }
+
+            for (let i = 0; i < poses.length; i++) {
+                let pose = poses[i];
+                for (let j = 0; j < pose.keypoints.length; j++) {
+                    let keypoint = pose.keypoints[j];
+                    if (keypoint.confidence > 0.1) {
+                        fill(200, 220, 255);
+                        noStroke();
+                        ellipse(keypoint.x, keypoint.y, 8);
+                    }
+                }
+            }
+
+            if (poses.length > 0) {
+                let nose = poses[0].keypoints[0];
+                if (nose.confidence > 0.1) {
+                    let noteIndex = int(map(nose.x, 0, width, 0, scale.length));
+                    noteIndex = constrain(noteIndex, 0, scale.length - 1);
+                    let frq = scale[noteIndex];
+
+                    let ampl = map(nose.y, 0, height, 0.15, 0);
+                    ampl = constrain(ampl, 0, 0.15);
+
+                    osc1.freq(frq, 0.5);
+                    osc1.amp(ampl, 0.3);
+
+                    osc2.freq(frq * 2, 0.5);
+                    osc2.amp(ampl * 0.5, 0.3);
+
+                    prevNoteIndex = noteIndex;
+                }
+            } else {
+                osc1.amp(0, 0.5);
+                osc2.amp(0, 0.5);
+            }
+        }
+
+        function gotPoses(results) {
+            poses = results;
+        }
+    </script>
+</body>
+
+</html>
